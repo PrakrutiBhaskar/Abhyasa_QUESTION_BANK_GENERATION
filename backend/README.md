@@ -48,7 +48,7 @@ app/
     auth.py          accounts, login lockout, password reset, profile + preferences
     mailer.py        SMTP sender for reset emails (logs the link when SMTP is unset)
     generation.py    the bridge to Module A (caching + error mapping)
-    generation_budget.py  the per-request / per-day cap on what students may have generated
+    pending.py            queue + worker for questions the AI model had no credits for
     questions.py     storing, searching, editing and verifying questions
     papers.py        question banks / papers (create, reorder, marks override)
     blueprint.py     blueprint papers: allocation arithmetic + building the paper
@@ -138,7 +138,7 @@ SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USERNAME=you@gmail.com
 SMTP_PASSWORD=<16-character app password>   # Google account -> Security -> App passwords
-SMTP_FROM="KRIES <you@gmail.com>"           # use the same address as SMTP_USERNAME for Gmail
+SMTP_FROM="Abhyasa <you@gmail.com>"           # use the same address as SMTP_USERNAME for Gmail
 SMTP_SECURITY=starttls                      # starttls (587) | ssl (465) | none
 FRONTEND_URL=https://your-frontend.example  # where reset links point; default http://localhost:5173
 ```
@@ -160,25 +160,50 @@ AI model is only a fallback**:
 2. Only the *shortfall* (what the bank lacks) is sent to the model.
 3. A student cannot force fresh generation: `refresh: true` is ignored for student accounts, so a
    repeat request returns stored questions rather than burning API calls.
-4. What a student may have the model write is capped (teachers and administrators are not capped):
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `STUDENT_MAX_NEW_QUESTIONS_PER_REQUEST` | 10 | New questions one generate call or one paper build may create |
-| `STUDENT_MAX_NEW_QUESTIONS_PER_DAY` | 30 | New questions one student may create per UTC day (counted from `questions.created_by` / `created_at`, no extra table) |
-
-A request that needs more new questions than the allowance left gets `429 generation_allowance_used`
-and nothing is stored. A paper is checked **before the first model call**: the backend counts what the
-bank already holds for each (chapter, type, marks, difficulty) group, and refuses the whole paper if the
-shortfall would not fit, so no API calls are wasted on a paper that could not be finished. Set either
-value to `0` to turn student generation off.
+There is no cap on how many questions a user may have generated.
 
 `POST /questions/verify` (the AI answer-key check) has no stored-question path, so it stays
 teacher/admin only (`403 generation_disabled_for_students` for students). Practice mode is unchanged:
 it uses stored questions only unless `PRACTICE_GENERATE_SHORTFALL=true`.
 
-The logic is in `app/services/generation_budget.py`; `generate_questions` and
-`create_blueprint_paper` take an optional `budget`, which is `None` for teachers.
+## Pending questions (no credits)
+
+When the AI model cannot be reached for a while (Groq out of credits or tokens, rate limited, a
+timeout or a 5xx), `POST /generate` does not fail. It returns the stored questions it found (possibly
+none) and queues the missing ones:
+
+```json
+{ "questions": [...], "cached": 2, "generated": 0,
+  "pending": { "id": "...", "status": "pending", "requested": 3, "fulfilled": 0, "missing": 3,
+               "message": "3 question(s) are queued: the AI model has no credits right now, ..." } }
+```
+
+A background worker (started with the API) retries every `PENDING_POLL_SECONDS` (default 300): as soon
+as the model answers, it generates the missing questions as that user and stores them in the shared
+bank, where the same request is then served from storage. The pending record shows `fulfilled` /
+`missing`. Details:
+
+| | |
+|---|---|
+| What is queued | Only failures waiting can fix: 429 (rate limit / out of tokens), 402, 5xx, timeouts. A rejected API key, a bad request or a validation failure is an error (`502`/`400`/`422`) as before |
+| Same request twice | Queued once. A user may have `PENDING_MAX_OPEN_PER_USER` (default 10) open requests; past that, `429 too_many_pending` |
+| Failed attempts | Wait longer each time (doubling from `PENDING_POLL_SECONDS`, up to 6 hours). The worker stops a pass at the first "model unavailable" |
+| Giving up | After `PENDING_MAX_ATTEMPTS` (default 50) failed attempts, or at once if the request can never work (e.g. the chapter left the syllabus): status `failed` |
+| Papers | Not queued. A paper must be complete, so a model outage still fails it with `502` |
+| `PENDING_ENABLED=false` | Switches the queue off: an outage is a `502` as before |
+
+Endpoints (all require a login except the trigger):
+
+- `GET /generate/pending` lists the caller's queued and finished requests.
+- `DELETE /generate/pending/{id}` cancels a queued request. Other users' requests answer `404`.
+- `POST /internal/pending/process` runs one worker pass now. Send the header `X-Trigger-Token`
+  matching `PENDING_TRIGGER_TOKEN`; with no token configured the route does not exist (`404`). The
+  daily GitHub Actions job calls it, which also wakes a free-tier host that sleeps (a sleeping API
+  cannot run its own worker).
+
+The worker runs inside the API process, one pass at a time. Run a single instance, or rely on the
+trigger endpoint, if you scale out. The table is `pending_generations` (migration `0012`).
 
 ## Rate limiting
 

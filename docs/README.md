@@ -1,4 +1,4 @@
-# Question Bank Generator (KRIES)
+# Question Bank Generator (Abhyasa)
 
 AI-powered question bank generator for the Karnataka State Board (grades 7–9). Generates chapter-wise MCQ, short-answer, long-answer, fill-in-the-blank and match-the-following questions with marks-scheme-aware answer keys and difficulty tagging, lets teachers assemble question banks and blueprint-based question papers, and exports them as PDF (including Kannada, with or without the answer key). Includes sign-up/sign-in with Teacher, Student and Admin roles, password reset, per-user settings, an admin-managed figure library for diagram questions, and on-demand answer-key verification.
 
@@ -62,7 +62,8 @@ PostgreSQL instead of SQLite: set `DATABASE_URL=postgresql+asyncpg://…` and ru
 | `SMTP_HOST` … `SMTP_SECURITY` | Outgoing email for password reset; leave `SMTP_HOST` empty in dev and the link is logged instead |
 | `CORS_ORIGINS` | Allowed browser origins in production |
 | `RATE_LIMIT_*`, `LOGIN_MAX_FAILURES` | Rate limits (defaults listed in `backend/README.md`) |
-| `STUDENT_MAX_NEW_QUESTIONS_PER_REQUEST`, `STUDENT_MAX_NEW_QUESTIONS_PER_DAY` | Caps on what students may have generated (10 and 30) |
+| `PENDING_ENABLED`, `PENDING_POLL_SECONDS`, `PENDING_MAX_OPEN_PER_USER`, `PENDING_MAX_ATTEMPTS` | Queue for questions the AI model had no credits for (on; 300 s; 10; 50) |
+| `PENDING_TRIGGER_TOKEN` | Secret for `POST /internal/pending/process`, the cron trigger (empty = endpoint disabled) |
 | `FIGURE_DIR`, `MAX_FIGURE_BYTES` | Where figure images are stored, and the upload size limit |
 | `REQUIRE_TEXTBOOK`, `REQUIRE_SYLLABUS` | Refuse generation without ingested textbook text / a loaded syllabus |
 

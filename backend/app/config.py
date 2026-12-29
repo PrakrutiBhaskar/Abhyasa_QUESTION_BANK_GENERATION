@@ -211,7 +211,7 @@ class Settings(BaseSettings):
     smtp_port: int = Field(default=587, alias="SMTP_PORT")
     smtp_username: str = Field(default="", alias="SMTP_USERNAME")
     smtp_password: str = Field(default="", alias="SMTP_PASSWORD")
-    smtp_from: str = Field(default="KRIES <no-reply@localhost>", alias="SMTP_FROM")
+    smtp_from: str = Field(default="Abhyasa <no-reply@localhost>", alias="SMTP_FROM")
     # starttls (port 587) | ssl (port 465) | none
     smtp_security: Literal["starttls", "ssl", "none"] = Field(
         default="starttls", alias="SMTP_SECURITY"

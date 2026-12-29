@@ -25,7 +25,7 @@ export function AuthShell({
             <GraduationCap className="w-6 h-6 text-white" />
           </div>
           <div>
-            <p className="text-white font-bold text-lg tracking-wide">KRIES</p>
+            <p className="text-white font-bold text-lg tracking-wide">Abhyasa</p>
             <p className="text-indigo-300 text-xs">Question Bank Generation System</p>
           </div>
         </div>
@@ -52,7 +52,7 @@ export function AuthShell({
         </div>
 
         <p className="text-xs text-slate-600">
-          © 2026 KRIES · Karnataka Regional Institute of Education System
+          © 2026 Abhyasa
         </p>
       </div>
 
@@ -64,7 +64,7 @@ export function AuthShell({
               <GraduationCap className="w-5 h-5 text-white" />
             </div>
             <div>
-              <p className="font-bold text-slate-900">KRIES</p>
+              <p className="font-bold text-slate-900">Abhyasa</p>
               <p className="text-xs text-slate-500">Question Bank System</p>
             </div>
           </div>

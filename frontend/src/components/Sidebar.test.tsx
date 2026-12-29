@@ -33,7 +33,7 @@ describe('Sidebar tabs by role', () => {
     renderSidebar();
     expect(screen.queryByRole('link', { name: 'Syllabus' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Figure Library' })).not.toBeInTheDocument();
-    for (const name of ['Dashboard', 'Generate', 'Question Papers', 'Question Banks']) {
+    for (const name of ['Dashboard', 'Generate', 'Pending', 'Question Papers', 'Question Banks']) {
       expect(screen.getByRole('link', { name })).toBeInTheDocument();
     }
   });

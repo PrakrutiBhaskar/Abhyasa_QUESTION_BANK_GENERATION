@@ -44,12 +44,12 @@ def send_password_reset_email(to: str, name: str, link: str) -> None:
         return
 
     msg = EmailMessage()
-    msg["Subject"] = "Reset your KRIES password"
+    msg["Subject"] = "Reset your Abhyasa password"
     msg["From"] = settings.smtp_from
     msg["To"] = to
     msg.set_content(
         f"Hi {name},\n\n"
-        f"We received a request to reset your KRIES password. Open this link to choose a new one "
+        f"We received a request to reset your Abhyasa password. Open this link to choose a new one "
         f"(it works once and expires in {minutes} minutes):\n\n{link}\n\n"
         "If you didn't ask for this, you can ignore this email; your password won't change.\n"
     )

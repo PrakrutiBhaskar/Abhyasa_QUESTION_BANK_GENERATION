@@ -1,5 +1,5 @@
 // ============================================================
-// Core domain types for KRIES Question Bank Generation System
+// Core domain types for the Abhyasa Question Bank Generation System
 // These mirror the backend's shared Question contract
 // (docs/api-contract.md) plus a few UI-only view models.
 // ============================================================

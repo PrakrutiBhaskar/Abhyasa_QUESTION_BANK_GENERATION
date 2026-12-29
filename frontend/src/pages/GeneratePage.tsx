@@ -22,6 +22,7 @@ import {
   fetchChapters,
   fetchCombinations,
   generateQuestions,
+  queuedMessage,
   planBatches,
   effectiveMarksList,
   ALL_QUESTION_TYPES,
@@ -200,7 +201,7 @@ export default function GeneratePage() {
   const { upsertBank, showToast, settings, user } = useApp();
   const navigate = useNavigate();
   // Students generate from the stored question bank first; the server only asks the
-  // model for what the bank lacks (and within a daily limit), and never on demand.
+  // model for what the bank lacks, and never on demand.
   // So the controls that always call the model (regenerate, add one, verify) are teacher-only.
   const isStudent = user?.role === 'Student';
 
@@ -299,6 +300,8 @@ export default function GeneratePage() {
   const generateBatches = async (count: number, refresh: boolean) => {
     const batches = planBatches({ ...form, questionCount: count }, marksByType, settings.defaultMarks);
     const out: Question[] = [];
+    // Questions the server queued because the AI has no credits (see the Pending tab).
+    let queued = 0;
     setProgress({ done: 0, total: count });
     // The generator can hand back a question it already stored (same text, same
     // id). A paper can't contain one question twice, so keep the first of each.
@@ -322,13 +325,14 @@ export default function GeneratePage() {
           seen.add(q.id);
           out.push(q);
         }
+        if (res.pending) queued += res.pending.missing;
         setProgress((p) => ({ ...p, done: out.length }));
       }
     } catch (err) {
       if (out.length === 0) throw err;
       showToast(`Only ${out.length} of ${count} questions were generated: ${errorMessage(err)}`, 'warning');
     }
-    return out;
+    return { questions: out, queued };
   };
 
   const handleGenerate = async (e: FormEvent) => {
@@ -338,9 +342,17 @@ export default function GeneratePage() {
     setLoading(true);
     setSaved(false);
     try {
-      const questions = await generateBatches(form.questionCount, false);
+      const { questions, queued } = await generateBatches(form.questionCount, false);
       setGenerated(renumber(sortByMarks(questions)));
-      if (questions.length < form.questionCount) {
+      if (queued > 0) {
+        // The AI had no credits for some of it: say so, the rest arrives on its own.
+        showToast(
+          questions.length > 0
+            ? `Generated ${questions.length} questions. ${queuedMessage(queued)}`
+            : queuedMessage(queued),
+          'info',
+        );
+      } else if (questions.length < form.questionCount) {
         showToast(
           `Generated ${questions.length} unique questions (asked for ${form.questionCount}). ` +
             'Some repeated an existing question.',
@@ -386,6 +398,10 @@ export default function GeneratePage() {
         figureIds: old.figure ? [old.figure.id] : undefined,
       });
       const [fresh] = res.questions;
+      if (!fresh && res.pending) {
+        showToast(queuedMessage(res.pending.missing), 'info');
+        return;
+      }
       if (!fresh) throw new Error('No question was returned.');
       if (fresh.id === old.id || generated.some((q) => q.id === fresh.id)) {
         // Discarding `old` here would delete the very question just returned.
@@ -406,7 +422,12 @@ export default function GeneratePage() {
     setLoading(true);
     try {
       const have = new Set(generated.map((q) => q.id));
-      const added = (await generateBatches(1, true)).filter((q) => !have.has(q.id));
+      const { questions: more, queued } = await generateBatches(1, true);
+      const added = more.filter((q) => !have.has(q.id));
+      if (added.length === 0 && queued > 0) {
+        showToast(queuedMessage(queued), 'info');
+        return;
+      }
       if (added.length === 0) {
         showToast('The generator returned a question that is already in your list. Try again.', 'warning');
         return;

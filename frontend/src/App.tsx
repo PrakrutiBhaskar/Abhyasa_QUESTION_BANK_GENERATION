@@ -7,6 +7,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import DashboardPage from './pages/DashboardPage';
 import GeneratePage from './pages/GeneratePage';
+import PendingPage from './pages/PendingPage';
 import QuestionPapersPage from './pages/QuestionPapersPage';
 import QuestionBanksPage from './pages/QuestionBanksPage';
 import QuestionBankDetailPage from './pages/QuestionBankDetailPage';
@@ -31,6 +32,7 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/generate" element={<GeneratePage />} />
+            <Route path="/pending" element={<PendingPage />} />
             <Route path="/question-papers" element={<QuestionPapersPage />} />
             <Route path="/question-banks" element={<QuestionBanksPage />} />
             <Route path="/question-banks/:id" element={<QuestionBankDetailPage />} />

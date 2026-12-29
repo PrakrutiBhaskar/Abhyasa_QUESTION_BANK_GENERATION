@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "generation-engine"
 version = "0.1.0"
-description = "Generation Engine (Module A) for the KRIES Question Bank Generator"
+description = "Generation Engine (Module A) for the Abhyasa Question Bank Generator"
 requires-python = ">=3.10"
 dependencies = [
     "pydantic>=2.5",

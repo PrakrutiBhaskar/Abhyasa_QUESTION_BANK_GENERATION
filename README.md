@@ -1,4 +1,4 @@
-# KRIES Question Bank Generator
+# Abhyasa Question Bank Generator
 
 An AI-powered question bank generator for the **Karnataka State Board, grades 7–9**.
 It generates syllabus-aligned practice questions — MCQ, short answer, long
@@ -275,11 +275,14 @@ CI config gap to patch around.
   app-wide (Light, Dark, or System), before first paint.
 - **Students and generation** — students can generate question banks and build papers, database
   first: stored questions are always used before the model is asked for anything, only the shortfall
-  is generated, students cannot force fresh generation (`refresh` is ignored), and the new questions
-  they may create are capped per request and per day (`STUDENT_MAX_NEW_QUESTIONS_PER_REQUEST` = 10,
-  `STUDENT_MAX_NEW_QUESTIONS_PER_DAY` = 30; teachers are not capped). A paper that would not fit is
-  refused up front, before any API call. The AI answer-key check ("Verify answers") stays teacher-only.
-  Details in `backend/README.md`.
+  is generated, and students cannot force fresh generation (`refresh` is ignored). There is no cap on
+  how many questions anyone may generate. The AI answer-key check ("Verify answers") stays
+  teacher-only. Details in `backend/README.md`.
+- **Pending questions (no credits)** — when the AI model has no credits, is rate limited or is down,
+  `POST /generate` returns the stored questions it has and queues the rest. A background worker
+  creates them as soon as the model answers again and stores them in the shared bank
+  (`GET /generate/pending` shows progress, `DELETE /generate/pending/{id}` cancels). See
+  `backend/README.md`.
 - **Administrators** — the `Admin` role can upload, edit and delete figures in the shared figure
   library; everyone signed in can use it. It is granted on the server
   (`python scripts/make_admin.py someone@school.in`, `--demote` to undo, `--list` to see who has it).

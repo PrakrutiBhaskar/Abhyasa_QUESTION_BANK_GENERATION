@@ -192,6 +192,8 @@ interface GenerateWire {
   cached: number;
   generated: number;
   report: Record<string, unknown> | null;
+  /** Set when the AI had no credits for part of the request: the rest is queued. */
+  pending?: PendingWire | null;
 }
 
 function toQuestion(q: QuestionWire, index: number): Question {
@@ -493,6 +495,8 @@ export interface GenerateResult {
   questions: Question[];
   cached: number;
   generated: number;
+  /** Set when the AI had no credits for part of the request: the rest is queued (see the Pending tab). */
+  pending: PendingRequest | null;
 }
 
 export async function generateQuestions(p: GenerateParams): Promise<GenerateResult> {
@@ -516,7 +520,99 @@ export async function generateQuestions(p: GenerateParams): Promise<GenerateResu
     questions: res.questions.map(toQuestion),
     cached: res.cached,
     generated: res.generated,
+    pending: res.pending ? toPending(res.pending) : null,
   };
+}
+
+// ------------------------------------------------------------
+// Pending questions (queued while the AI has no credits)
+// ------------------------------------------------------------
+export type PendingStatus = 'pending' | 'done' | 'failed' | 'cancelled';
+
+interface PendingWire {
+  id: string;
+  status: PendingStatus;
+  requested: number;
+  fulfilled: number;
+  missing: number;
+  attempts: number;
+  last_error: string | null;
+  next_attempt_at: string | null;
+  created_at: string;
+  request: {
+    subject: Subject;
+    chapter: string;
+    type: QuestionType;
+    grade: Grade;
+    marks: Marks;
+    difficulty: QuestionDifficulty;
+    topic?: string | null;
+  };
+  message: string;
+}
+
+export interface PendingRequest {
+  id: string;
+  status: PendingStatus;
+  requested: number;
+  fulfilled: number;
+  /** Questions still to be created. */
+  missing: number;
+  attempts: number;
+  lastError: string | null;
+  /** When the next attempt is due (ISO), or null once finished. */
+  nextAttemptAt: string | null;
+  createdAt: string;
+  subject: Subject;
+  chapter: string;
+  type: QuestionType;
+  grade: Grade;
+  marks: Marks;
+  difficulty: QuestionDifficulty;
+  topic?: string;
+  message: string;
+}
+
+function toPending(w: PendingWire): PendingRequest {
+  return {
+    id: w.id,
+    status: w.status,
+    requested: w.requested,
+    fulfilled: w.fulfilled,
+    missing: w.missing,
+    attempts: w.attempts,
+    lastError: w.last_error,
+    nextAttemptAt: w.next_attempt_at,
+    createdAt: w.created_at,
+    subject: w.request.subject,
+    chapter: w.request.chapter,
+    type: w.request.type,
+    grade: w.request.grade,
+    marks: w.request.marks,
+    difficulty: w.request.difficulty,
+    topic: w.request.topic ?? undefined,
+    message: w.message,
+  };
+}
+
+/** The signed-in user's queued and finished requests, newest first. */
+export async function fetchPending(): Promise<PendingRequest[]> {
+  const rows = await request<PendingWire[]>('/generate/pending');
+  return rows.map(toPending);
+}
+
+/** Stop waiting for a queued request. */
+export async function cancelPending(id: string): Promise<PendingRequest> {
+  return toPending(await request<PendingWire>(`/generate/pending/${id}`, { method: 'DELETE' }));
+}
+
+/** The toast text for questions that were queued instead of generated. */
+export function queuedMessage(count: number): string {
+  const n = `${count} question${count === 1 ? '' : 's'}`;
+  return (
+    `${n} ${count === 1 ? 'is' : 'are'} queued: the AI has no credits right now. ` +
+    'They will be created automatically; check the Pending tab.'
+  );
 }
 
 // ------------------------------------------------------------

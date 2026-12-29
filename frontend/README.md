@@ -1,4 +1,4 @@
-# KRIES Frontend
+# Abhyasa Frontend
 
 React 19 + TypeScript + Vite + Tailwind CSS 4, talking to the FastAPI backend in `../backend`.
 

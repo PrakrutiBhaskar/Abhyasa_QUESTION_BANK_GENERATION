@@ -9,6 +9,7 @@ import {
   GraduationCap,
   Images,
   Library,
+  Hourglass,
   X,
 } from 'lucide-react';
 import { useApp } from '../hooks/useApp';
@@ -22,6 +23,7 @@ interface SidebarProps {
 const NAV_ITEMS = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/generate', icon: Wand2, label: 'Generate' },
+  { to: '/pending', icon: Hourglass, label: 'Pending' },
   { to: '/question-papers', icon: FileText, label: 'Question Papers' },
   { to: '/question-banks', icon: BookOpen, label: 'Question Banks' },
 ];
@@ -58,7 +60,7 @@ export default function Sidebar({ mobile = false, onClose }: SidebarProps) {
           <GraduationCap className="w-5 h-5 text-white" />
         </div>
         <div className="min-w-0">
-          <p className="text-sm font-bold tracking-wide text-white truncate">KRIES</p>
+          <p className="text-sm font-bold tracking-wide text-white truncate">Abhyasa</p>
           <p className="text-xs text-slate-400 truncate leading-tight">Question Bank System</p>
         </div>
         {mobile && (
