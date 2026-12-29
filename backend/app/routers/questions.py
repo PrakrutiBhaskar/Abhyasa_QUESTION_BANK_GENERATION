@@ -22,7 +22,8 @@ from generation_engine.prompts import supported_combinations
 from generation_engine.schemas import Difficulty, QuestionType, Subject
 
 from ..db import get_session
-from ..deps import get_current_user, require_editor, require_generator
+from ..errors import UpstreamError
+from ..deps import get_current_user, is_student, require_editor, require_generator
 from ..models import User
 from ..schemas.common import auto_split_of, parts_of
 from ..schemas import (
@@ -30,6 +31,7 @@ from ..schemas import (
     ErrorOut,
     GenerateIn,
     GenerateOut,
+    PendingOut,
     MarksSplitOut,
     Page,
     QuestionIn,
@@ -39,7 +41,7 @@ from ..schemas import (
     VerifyOut,
 )
 from ..services import generation as generation_service
-from ..services.generation_budget import budget_for, is_student
+from ..services import pending as pending_service
 from ..services import questions as question_service
 
 router = APIRouter(tags=["questions"])
@@ -61,18 +63,33 @@ async def generate(
     user: User = Depends(get_current_user),
 ) -> GenerateOut:
     # Students use the stored questions first and the model only for what is
-    # missing: they cannot force fresh generation, and what they may create is capped.
+    # missing, and they cannot force fresh generation.
     if is_student(user.role) and payload.refresh:
         payload = payload.model_copy(update={"refresh": False})
-    budget = await budget_for(session, user_id=user.id, role=user.role)
+    # If the model has no credits (or is down) for part of the request, the stored
+    # questions are returned and the rest is queued: see services/pending.py.
+    note = generation_service.ShortfallNote()
     questions, cached, generated, report = await generation_service.generate_questions(
-        session, payload, user_id=user.id, budget=budget
+        session, payload, user_id=user.id, note=note
     )
+    pending = None
+    if note.ai_unavailable:
+        row = await pending_service.enqueue(
+            session,
+            user_id=user.id,
+            payload=payload,
+            missing=payload.count - len(questions),
+            error=note.detail,
+        )
+        if row is None:  # queueing is switched off: fail as before
+            raise UpstreamError(note.detail or "The AI model is unavailable.", error="groq_api_error")
+        pending = PendingOut.from_model(row)
     return GenerateOut(
         questions=[QuestionOut.from_model(q) for q in questions],
         cached=cached,
         generated=generated,
         report=report,
+        pending=pending,
     )
 
 

@@ -35,6 +35,7 @@ from __future__ import annotations
 import logging
 import random
 import uuid
+from dataclasses import dataclass
 from typing import Sequence
 
 from pydantic import ValidationError
@@ -57,7 +58,6 @@ from ..models import Question
 from ..schemas.requests import GenerateIn
 from . import figures as figure_service
 from . import questions as question_service
-from .generation_budget import GenerationBudget
 from .syllabus import get_corpus, get_syllabus_index, resolve_chapter
 
 logger = logging.getLogger("backend.generation")
@@ -135,38 +135,6 @@ async def _cached_questions(
     return list((await session.scalars(stmt)).all())
 
 
-async def count_stored(
-    session: AsyncSession,
-    *,
-    chapter_id,
-    q_type,
-    grade: int,
-    marks: int,
-    difficulty: str,
-    with_figures: bool,
-) -> int:
-    """How many stored questions could serve a request with this signature.
-
-    Same filters as `_cached_questions`; used to estimate, before any model call,
-    how many new questions a paper would need (see blueprint.py). For a figure
-    request any stored diagram question in the chapter counts.
-    """
-    stmt = select(func.count(Question.id)).where(
-        Question.is_active.is_(True),
-        Question.chapter_id == chapter_id,
-        Question.type == q_type,
-        Question.grade == grade,
-        Question.marks == marks,
-        Question.difficulty == difficulty,
-        or_(
-            Question.verification_status.is_(None),
-            Question.verification_status != "flagged",
-        ),
-        Question.figure_id.is_not(None) if with_figures else Question.figure_id.is_(None),
-    )
-    return int((await session.scalar(stmt)) or 0)
-
-
 async def _figures_for(
     session: AsyncSession, payload: GenerateIn, chapter_name: str
 ) -> list:
@@ -196,6 +164,18 @@ async def _figures_for(
     return figures
 
 
+@dataclass
+class ShortfallNote:
+    """Filled in when the AI model could not be reached for part of a request.
+
+    Passed by callers that can queue the missing questions for later (POST
+    /generate). Without one, a model failure raises as it always has.
+    """
+
+    ai_unavailable: bool = False
+    detail: str | None = None
+
+
 def _random_figure_count(count: int) -> int:
     """How many of `count` questions to write about figures, chosen at random.
 
@@ -213,13 +193,13 @@ async def generate_questions(
     payload: GenerateIn,
     *,
     user_id: uuid.UUID,
-    budget: GenerationBudget | None = None,
+    note: ShortfallNote | None = None,
 ) -> tuple[list[Question], int, int, dict | None]:
     """Like `_generate_once`, but honours `payload.mix_figures`.
 
-    `budget` (set for student accounts, see generation_budget.py) caps how many
-    new questions the model may be asked for; stored questions are always used
-    first and never count against it.
+    With a `note`, a model that is out of credits / rate limited / down does not
+    raise: the stored questions found so far are returned and the note says the
+    rest is missing, so the caller can queue it.
 
     With `mix_figures`, a random number of the questions are written about
     figures from the library and the rest are theory; the result is shuffled so
@@ -227,22 +207,22 @@ async def generate_questions(
     usable figure, every question is theory.
     """
     if not payload.mix_figures or payload.wants_figures:
-        return await _generate_once(session, payload, user_id=user_id, budget=budget)
+        return await _generate_once(session, payload, user_id=user_id, note=note)
 
     theory = payload.model_copy(update={"mix_figures": False})
     n_figures = _random_figure_count(payload.count)
     if n_figures == 0:
-        return await _generate_once(session, theory, user_id=user_id, budget=budget)
+        return await _generate_once(session, theory, user_id=user_id, note=note)
 
     figure_payload = theory.model_copy(update={"use_figures": True, "count": n_figures})
     try:
         fig_qs, fig_cached, fig_new, fig_report = await _generate_once(
-            session, figure_payload, user_id=user_id, budget=budget
+            session, figure_payload, user_id=user_id, note=note
         )
     except BadRequestError as exc:
         if exc.error != "no_figures":
             raise
-        return await _generate_once(session, theory, user_id=user_id, budget=budget)
+        return await _generate_once(session, theory, user_id=user_id, note=note)
 
     remaining = payload.count - n_figures
     if remaining <= 0:
@@ -250,7 +230,7 @@ async def generate_questions(
 
     plain = theory.model_copy(update={"count": remaining})
     th_qs, th_cached, th_new, th_report = await _generate_once(
-        session, plain, user_id=user_id, budget=budget
+        session, plain, user_id=user_id, note=note
     )
 
     combined = list(fig_qs)
@@ -268,7 +248,7 @@ async def _generate_once(
     payload: GenerateIn,
     *,
     user_id: uuid.UUID,
-    budget: GenerationBudget | None = None,
+    note: ShortfallNote | None = None,
 ) -> tuple[list[Question], int, int, dict | None]:
     """
     Returns (questions, cached_count, generated_count, report).
@@ -335,13 +315,8 @@ async def _generate_once(
             )
             return cached[: payload.count], payload.count, 0, None
 
+    # Only the shortfall ever reaches the model.
     shortfall = payload.count - len(cached)
-
-    # Only the shortfall ever reaches the model. A student's allowance is
-    # charged now, before the call, so a request they cannot afford is refused
-    # without spending anything.
-    if budget is not None:
-        budget.reserve(shortfall)
 
     # `GenerationRequest` caps `count` at 25 as a pydantic constraint, which
     # would surface as an unhandled ValidationError (500) rather than the 400
@@ -386,6 +361,13 @@ async def _generate_once(
     except InvalidRequestError as exc:
         raise BadRequestError(exc.detail, error=exc.error) from exc
     except GroqAPIError as exc:
+        # Out of credits, rate limited, timed out or down: a wait can fix it, so
+        # a caller that can queue the rest gets the stored questions instead.
+        if note is not None and exc.context.get("retryable"):
+            logger.warning("AI model unavailable, queueing %d questions: %s", shortfall, exc.detail)
+            note.ai_unavailable = True
+            note.detail = exc.detail
+            return list(cached)[: payload.count], len(cached), 0, None
         raise UpstreamError(exc.detail, error=exc.error) from exc
     except GenerationValidationError as exc:
         raise UnprocessableError(exc.detail, error=exc.error) from exc

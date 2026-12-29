@@ -51,6 +51,7 @@ from app.db import Base, get_session  # noqa: E402
 from app.main import app as fastapi_app  # noqa: E402
 from app.services import blueprint_jobs  # noqa: E402
 from app.services import generation as generation_service  # noqa: E402
+from app.services import pending as pending_service  # noqa: E402
 from generation_engine.engine import GenerationEngine  # noqa: E402
 from generation_engine.exceptions import GroqAPIError  # noqa: E402
 
@@ -115,8 +116,12 @@ class FakeGroqClient:
         raise_error: bool = False,
         bad_payload: bool = False,
         verifier: str = "agree",
+        rate_limited: bool = False,
     ):
         self.raise_error = raise_error
+        # Out of credits / rate limited (Groq 429): a failure that waiting can fix,
+        # so POST /generate queues the questions instead of failing.
+        self.rate_limited = rate_limited
         self.bad_payload = bad_payload
         # How the answer-key verifier (second AI pass) behaves:
         #   "agree"     confirms every key
@@ -169,6 +174,8 @@ class FakeGroqClient:
         self.calls.append((system_prompt, user_prompt))
         if "answer-key verifier" in system_prompt:
             return self._verify(user_prompt)
+        if self.rate_limited:
+            raise GroqAPIError("stubbed Groq 429: out of credits", {"retryable": True})
         if self.raise_error:
             raise GroqAPIError("stubbed Groq failure")
         if self.bad_payload:
@@ -356,6 +363,7 @@ async def _app_client(session_factory, engine, *, signed_in: bool = True):
     generation_service.set_engine(engine)
     blueprint_jobs.set_session_factory(session_factory)
     blueprint_jobs.reset()
+    pending_service.set_session_factory(session_factory)
 
     async def _override():
         async with session_factory() as session:
@@ -376,6 +384,7 @@ async def _app_client(session_factory, engine, *, signed_in: bool = True):
     generation_service.set_engine(None)
     blueprint_jobs.set_session_factory(None)
     blueprint_jobs.reset()
+    pending_service.set_session_factory(None)
 
 
 @pytest_asyncio.fixture

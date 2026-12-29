@@ -58,8 +58,8 @@ async def require_generator(user: User = Depends(get_current_user)) -> User:
 
     That is answer-key verification: it exists to run a model pass, so it stays
     with teachers and administrators. Generating question banks and papers is
-    open to students too (`get_current_user`), but database first and with a
-    capped allowance for new questions: see services/generation_budget.py.
+    open to students too (`get_current_user`), database first: stored questions
+    are used before the model is asked for anything.
     """
     if user.role == "Student":
         raise ForbiddenError(
@@ -86,3 +86,8 @@ async def require_editor(user: User = Depends(get_current_user)) -> User:
             error="editor_required",
         )
     return user
+
+
+def is_student(role: str | None) -> bool:
+    """Students use the stored bank and cannot force fresh generation."""
+    return role == "Student"

@@ -6,6 +6,8 @@ or from inside backend/:     uvicorn app.main:app --reload
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 
@@ -18,7 +20,8 @@ from .deps import get_current_user
 from .db import engine as db_engine
 from .errors import register_exception_handlers
 from .ratelimit import RateLimitMiddleware
-from .routers import auth, export, figures, papers, practice, questions, syllabus
+from .routers import auth, export, figures, papers, pending, practice, questions, syllabus
+from .services import pending as pending_service
 from .services.export import active_renderer
 from .services.generation import get_engine, set_engine
 from .services.syllabus import load_syllabus_index, reload_seeded, seed_from_index
@@ -99,7 +102,15 @@ async def lifespan(app: FastAPI):
         active_renderer(),
         "on" if settings.enable_generation_cache else "off",
     )
+    # Creates queued questions as soon as the AI model has credits again.
+    worker = None
+    if settings.pending_enabled:
+        worker = asyncio.create_task(pending_service.run_forever(), name="pending-worker")
     yield
+    if worker is not None:
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
     await db_engine.dispose()
 
 
@@ -137,8 +148,11 @@ register_exception_handlers(app)
 # signed short-lived token instead — see routers/export.py.)
 app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(export.router, prefix=settings.api_prefix)
+# Token-guarded cron trigger: no bearer token (see routers/pending.py).
+app.include_router(pending.internal_router, prefix=settings.api_prefix)
 for router in (
     questions.router,
+    pending.router,
     figures.router,
     papers.router,
     practice.router,

@@ -1,10 +1,8 @@
-"""Students can generate question banks and papers, database first, with a capped allowance.
+"""Students can generate question banks and papers, database first.
 
   * Stored questions are always used before the model is asked for anything;
     only the shortfall reaches the API.
   * A student cannot force fresh generation (`refresh` is ignored).
-  * New questions a student may create are capped per request and per day.
-  * Teachers and administrators are not capped.
   * Answer verification (an AI pass with no stored-question path) stays teacher-only.
   * Practice mode still never calls the model by default.
 """
@@ -13,7 +11,6 @@ from __future__ import annotations
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.config import settings
 from app.main import app as fastapi_app
 
 from .test_blueprint import _wait_for_job, blueprint
@@ -36,15 +33,6 @@ async def student(client):  # `client` sets up the test DB and app overrides
         assert r.status_code == 201, r.text
         c.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
         yield c
-
-
-@pytest.fixture
-def allowance(monkeypatch):
-    def set_(*, per_request: int = 10, per_day: int = 30) -> None:
-        monkeypatch.setattr(settings, "student_max_new_per_request", per_request)
-        monkeypatch.setattr(settings, "student_max_new_per_day", per_day)
-
-    return set_
 
 
 # --- /generate: database first ------------------------------------------------
@@ -97,56 +85,7 @@ async def test_a_teacher_can_still_refresh(client, groq_stub):
     assert r.json()["generated"] == 3
 
 
-# --- /generate: the allowance -------------------------------------------------
-
-
-async def test_a_request_needing_too_many_new_questions_is_refused(student, groq_stub, allowance):
-    allowance(per_request=2)
-    r = await student.post("/generate", json={**SHORT, "count": 3})
-    assert r.status_code == 429
-    assert r.json()["error"] == "generation_allowance_used"
-    assert len(groq_stub.generation_calls) == 0  # refused before spending anything
-    assert (await student.get("/questions")).json()["total"] == 0
-
-
-async def test_the_cap_only_counts_new_questions_not_stored_ones(client, student, allowance):
-    assert (await client.post("/generate", json={**SHORT, "count": 5})).status_code == 200
-    allowance(per_request=2)
-    r = await student.post("/generate", json={**SHORT, "count": 5})
-    assert r.status_code == 200, r.text
-    assert r.json()["generated"] == 0
-
-
-async def test_the_daily_allowance_runs_out(student, groq_stub, allowance):
-    allowance(per_request=10, per_day=3)
-    assert (await student.post("/generate", json={**SHORT, "count": 3})).status_code == 200
-
-    # A different difficulty is not in the bank, so it would need new questions.
-    r = await student.post("/generate", json={**SHORT, "difficulty": "hard", "count": 1})
-    assert r.status_code == 429
-    assert r.json()["error"] == "generation_allowance_used"
-    assert "today" in r.json()["detail"]
-    assert len(groq_stub.generation_calls) == 1
-
-    # Stored questions are still free once the allowance is gone.
-    again = await student.post("/generate", json={**SHORT, "count": 3})
-    assert again.status_code == 200 and again.json()["generated"] == 0
-
-
-async def test_teachers_are_not_capped(client, allowance):
-    allowance(per_request=1, per_day=1)
-    r = await client.post("/generate", json={**SHORT, "count": 3})
-    assert r.status_code == 200
-    assert r.json()["generated"] == 3
-
-
-async def test_an_allowance_of_zero_turns_student_generation_off(student, groq_stub, allowance):
-    allowance(per_request=0)
-    assert (await student.post("/generate", json={**SHORT, "count": 1})).status_code == 429
-    assert len(groq_stub.generation_calls) == 0
-
-
-# --- verification stays with teachers ----------------------------------------
+# --- verification stays with teachers ---------------------------------------
 
 
 async def test_a_student_cannot_verify_answers(student):
@@ -176,18 +115,14 @@ async def test_a_student_builds_a_paper_from_stored_questions(client, student, g
     assert len((await student.get("/papers")).json()) == 1
 
 
-async def test_a_paper_needing_too_many_new_questions_stores_nothing(student, groq_stub):
-    # Empty bank: 17 new questions would be needed, more than the default 10 per request.
+async def test_a_student_paper_is_generated_when_the_bank_is_empty(student, groq_stub):
     r = await student.post("/papers/blueprint", json=blueprint())
-    assert r.status_code == 429
-    assert r.json()["error"] == "generation_allowance_used"
-    assert (await student.get("/papers")).json() == []
-    assert (await student.get("/questions")).json()["total"] == 0
-    # Refused up front: no model call was made, so nothing was wasted.
-    assert len(groq_stub.generation_calls) == 0
+    assert r.status_code == 201, r.text
+    assert len(r.json()["questions"]) == 17
+    assert len(groq_stub.generation_calls) > 0
 
 
-async def test_a_small_paper_within_the_allowance_is_built(student, groq_stub):
+async def test_a_small_student_paper_is_built(student, groq_stub):
     small = blueprint(
         chapters=[{"name": "Photosynthesis", "weightage": 100}],
         sections=[{"name": "A", "type": "MCQ", "marks_per_question": 1, "total_marks": 5}],
@@ -206,15 +141,6 @@ async def test_a_background_paper_build_uses_the_bank_for_students(client, stude
     job, _ = await _wait_for_job(student, started.json()["id"])
     assert job["status"] == "done"
     assert len(groq_stub.generation_calls) == calls
-
-
-async def test_a_background_build_over_the_allowance_reports_the_error(student, groq_stub):
-    started = await student.post("/papers/blueprint/jobs", json=blueprint())
-    assert started.status_code == 202, started.text
-    job, _ = await _wait_for_job(student, started.json()["id"])
-    assert job["status"] == "error"
-    assert (job["error"], job["error_status"]) == ("generation_allowance_used", 429)
-    assert len(groq_stub.generation_calls) == 0
 
 
 # --- practice mode is unchanged ----------------------------------------------

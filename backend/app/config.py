@@ -113,20 +113,23 @@ class Settings(BaseSettings):
         default=True, alias="ENABLE_GENERATION_CACHE"
     )
 
-    # --- Student generation allowance ---
-    # Students may generate question banks and papers, but the database comes
-    # first: stored questions are always used before the model is asked for
-    # anything. Only the shortfall (what the bank cannot supply) reaches the
-    # API, and it is capped so a student cannot run up model calls:
-    #   * per request  - new questions one generate / paper build may create
-    #   * per day      - new questions one student may create in a UTC day
-    # Teachers and administrators are not limited. 0 turns student generation off.
-    student_max_new_per_request: int = Field(
-        default=10, alias="STUDENT_MAX_NEW_QUESTIONS_PER_REQUEST", ge=0
+    # --- Pending generation ---
+    # When the model cannot be reached because Groq is out of credits, rate
+    # limited or down, /generate returns the stored questions it has and queues
+    # the missing ones. A background worker creates them as soon as credits are
+    # back, with growing waits between failed attempts.
+    pending_enabled: bool = Field(default=True, alias="PENDING_ENABLED")
+    # How often the worker looks for queued requests that are due.
+    pending_poll_seconds: int = Field(default=300, alias="PENDING_POLL_SECONDS", ge=5)
+    # Open (not yet finished) queued requests one user may have at a time.
+    pending_max_open_per_user: int = Field(
+        default=10, alias="PENDING_MAX_OPEN_PER_USER", ge=1
     )
-    student_max_new_per_day: int = Field(
-        default=30, alias="STUDENT_MAX_NEW_QUESTIONS_PER_DAY", ge=0
-    )
+    # A request that keeps failing is marked failed after this many attempts.
+    pending_max_attempts: int = Field(default=50, alias="PENDING_MAX_ATTEMPTS", ge=1)
+    # Shared secret for POST /internal/pending/process (the cron job's trigger,
+    # which also wakes a sleeping free-tier host). Empty disables that endpoint.
+    pending_trigger_token: str = Field(default="", alias="PENDING_TRIGGER_TOKEN")
 
     # --- Export ---
     export_dir: Path = Field(default=REPO_ROOT / "var" / "exports", alias="EXPORT_DIR")

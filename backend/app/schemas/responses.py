@@ -21,6 +21,50 @@ class VerifyOut(BaseModel):
     flagged: int = 0
 
 
+class PendingOut(BaseModel):
+    """Questions queued because the AI model had no credits (see services/pending.py)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    status: Literal["pending", "done", "failed", "cancelled"]
+    requested: int
+    fulfilled: int
+    missing: int
+    attempts: int = 0
+    last_error: str | None = None
+    next_attempt_at: datetime | None = None
+    created_at: datetime
+    request: dict
+    message: str
+
+    @classmethod
+    def from_model(cls, row) -> "PendingOut":
+        missing = max(row.requested - row.fulfilled, 0)
+        messages = {
+            "pending": (
+                f"{missing} question(s) are queued: the AI model has no credits right now, "
+                "and they will be created automatically when it is available again."
+            ),
+            "done": "All queued questions were created and are in the question bank.",
+            "failed": "These questions could not be created. Request them again.",
+            "cancelled": "This request was cancelled.",
+        }
+        return cls(
+            id=row.id,
+            status=row.status,
+            requested=row.requested,
+            fulfilled=row.fulfilled,
+            missing=missing,
+            attempts=row.attempts,
+            last_error=row.last_error,
+            next_attempt_at=row.next_attempt_at,
+            created_at=row.created_at,
+            request=row.payload,
+            message=messages[row.status],
+        )
+
+
 class GenerateOut(BaseModel):
     """POST /generate — the contract's `{"questions": [...]}`.
 
@@ -36,6 +80,9 @@ class GenerateOut(BaseModel):
     cached: int = 0
     generated: int = 0
     report: dict | None = None
+    # Set when the AI model had no credits (or was down) for part of the request:
+    # `questions` holds what the bank had, and the rest is queued, see PendingOut.
+    pending: PendingOut | None = None
 
 
 class PaperQuestionOut(BaseModel):

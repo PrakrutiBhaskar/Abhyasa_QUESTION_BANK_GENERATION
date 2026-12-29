@@ -51,6 +51,7 @@ from .responses import (
     GenerateOut,
     PaperOut,
     PaperQuestionOut,
+    PendingOut,
     PracticeSessionOut,
     SeededChapterOut,
     SeedSyllabusOut,
@@ -60,6 +61,7 @@ from .responses import (
 )
 
 __all__ = [
+    "PendingOut",
     "SeedChapterIn",
     "SeedSyllabusIn",
     "SeededChapterOut",

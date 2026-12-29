@@ -365,6 +365,45 @@ class PracticeSessionQuestion(Base):
     question: Mapped[Question] = relationship(lazy="joined")
 
 
+class PendingGeneration(Base, TimestampMixin):
+    """Questions that could not be generated yet because the AI model was out of
+    credits, rate limited or down.
+
+    POST /generate answers with the stored questions it has and queues the rest
+    here. A background worker (services/pending.py) creates them as soon as the
+    model is reachable again; the new questions go into the shared bank.
+    """
+
+    __tablename__ = "pending_generations"
+    __table_args__ = (
+        Index("ix_pending_generations_due", "status", "next_attempt_at"),
+        CheckConstraint(
+            "status IN ('pending', 'done', 'failed', 'cancelled')",
+            name="ck_pending_generations_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), nullable=False, index=True
+    )
+    # The request as the user made it (a GenerateIn without `count`/`refresh`).
+    payload: Mapped[dict] = mapped_column(JSONBType, nullable=False)
+    # Same request, so repeating it while it is queued does not queue it twice.
+    signature: Mapped[str] = mapped_column(Text, nullable=False)
+    requested: Mapped[int] = mapped_column(Integer, nullable=False)
+    fulfilled: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class User(TimestampMixin, Base):
     """An account that can sign in. Not part of the original db-schema.md."""
 

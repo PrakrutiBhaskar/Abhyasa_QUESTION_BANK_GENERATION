@@ -18,5 +18,7 @@ services:
         sync: false
       - key: PUBLIC_BASE_URL       # this service's URL, e.g. https://kries-question-bank-api.onrender.com
         sync: false
+      - key: PENDING_TRIGGER_TOKEN # copy the generated value into a GitHub secret of the same name
+        generateValue: true
       - key: TRUST_PROXY_HEADERS   # Render is a reverse proxy, so per-IP rate limits see real client IPs
         value: "true"

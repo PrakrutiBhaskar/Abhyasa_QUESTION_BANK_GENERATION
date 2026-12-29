@@ -189,11 +189,11 @@ class GroqClient:
             except httpx.TimeoutException as e:
                 last_error = f"Groq API call timed out after {self.timeout}s"
                 if attempt == attempts:
-                    raise GroqAPIError(last_error) from e
+                    raise GroqAPIError(last_error, {"retryable": True}) from e
             except httpx.HTTPError as e:
                 last_error = f"Groq API call failed: {e}"
                 if attempt == attempts:
-                    raise GroqAPIError(last_error) from e
+                    raise GroqAPIError(last_error, {"retryable": True}) from e
             else:
                 if response.status_code in _RETRYABLE_STATUS:
                     last_error = (
@@ -201,7 +201,14 @@ class GroqClient:
                         f"{response.text[:500]}"
                     )
                     if attempt == attempts:
-                        raise GroqAPIError(last_error)
+                        # 429 (rate limit / out of tokens), 5xx, ...: a wait can fix it.
+                        raise GroqAPIError(last_error, {"retryable": True})
+                elif response.status_code == 402:
+                    # Payment required: out of credits. Retrying now is pointless,
+                    # but the request can be queued until credits are back.
+                    raise GroqAPIError(
+                        f"Groq API returned 402: {response.text[:500]}", {"retryable": True}
+                    )
                 elif response.status_code in (401, 403):
                     from .config import mask_key
 

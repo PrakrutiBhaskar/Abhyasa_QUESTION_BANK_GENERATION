@@ -19,13 +19,12 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
-from ..deps import get_current_user, require_editor
+from ..deps import get_current_user, is_student, require_editor
 from ..models import User
 from ..schemas import BlueprintIn, BlueprintJobOut, BlueprintPlanOut, ErrorOut, PaperIn, PaperOut, PaperPatch
 from ..services import blueprint as blueprint_service
 from ..services import blueprint_jobs
 from ..services import papers as paper_service
-from ..services.generation_budget import budget_for, is_student
 
 router = APIRouter(prefix="/papers", tags=["papers"])
 
@@ -61,7 +60,6 @@ async def create_paper(
     responses={
         400: {"model": ErrorOut},
         422: {"model": ErrorOut},
-        429: {"model": ErrorOut},
         502: {"model": ErrorOut},
     },
 )
@@ -72,10 +70,7 @@ async def create_blueprint_paper(
 ) -> PaperOut:
     if is_student(user.role) and payload.refresh:
         payload = payload.model_copy(update={"refresh": False})
-    budget = await budget_for(session, user_id=user.id, role=user.role)
-    paper = await blueprint_service.create_blueprint_paper(
-        session, payload, user.id, budget=budget
-    )
+    paper = await blueprint_service.create_blueprint_paper(session, payload, user.id)
     return PaperOut.from_model(paper)
 
 
@@ -100,7 +95,7 @@ async def start_blueprint_job(
     # Same arithmetic as the preview, so an impossible blueprint is a 400 now
     # rather than an error found halfway through.
     blueprint_service.build_plan(payload)
-    return blueprint_jobs.start(payload, user.id, user.role).to_out()
+    return blueprint_jobs.start(payload, user.id).to_out()
 
 
 @router.get(

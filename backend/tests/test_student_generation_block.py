@@ -1,4 +1,4 @@
-"""Students can't run answer verification or add to the shared pool. (Generation itself is open to them, within an allowance: see test_student_generation.py.)"""
+"""Students can't run answer verification or add to the shared pool. (Generation itself is open to them, database first: see test_student_generation.py.)"""
 from __future__ import annotations
 
 import pytest
