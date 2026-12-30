@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react';
 import type { Toast } from '../hooks/useApp';
 
@@ -30,11 +29,7 @@ const ICON_COLORS = {
 
 export default function ToastNotification({ toast, onClose }: ToastNotificationProps) {
   const Icon = ICONS[toast.type];
-
-  useEffect(() => {
-    const t = setTimeout(onClose, 4000);
-    return () => clearTimeout(t);
-  }, [onClose]);
+  // The provider closes the toast on a timer; `onClose` is the X button.
 
   return (
     <div

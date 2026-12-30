@@ -23,6 +23,7 @@ import {
   type SignUpInput,
 } from '../lib/api';
 import { applyTheme, watchSystemTheme } from '../lib/theme';
+import { useToast, type Toast } from './useToast';
 
 // ============================================================
 // Context shape
@@ -54,13 +55,11 @@ interface AppContextValue {
   // Toast
   toast: Toast | null;
   showToast: (message: string, type?: Toast['type']) => void;
+  /** Closes the current toast (the X button). */
+  dismissToast: () => void;
 }
 
-export interface Toast {
-  id: string;
-  message: string;
-  type: 'success' | 'error' | 'info' | 'warning';
-}
+export type { Toast };
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -74,8 +73,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [banksLoading, setBanksLoading] = useState(false);
   const [banksError, setBanksError] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings>(() => getSettings());
-  const [toast, setToast] = useState<Toast | null>(null);
-
+  
   const refreshBanks = useCallback(async () => {
     setBanksLoading(true);
     try {
@@ -177,12 +175,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notificationsOn.current = settings.notifications;
   }, [settings.notifications]);
 
-  const showToast = useCallback((message: string, type: Toast['type'] = 'success') => {
-    if (message && !notificationsOn.current && (type === 'success' || type === 'info')) return;
-    const id = Math.random().toString(36).slice(2);
-    setToast({ id, message, type });
-    setTimeout(() => setToast(null), 4000);
-  }, []);
+  const { toast, showToast, dismissToast } = useToast(notificationsOn);
 
   const value: AppContextValue = {
     user,
@@ -200,6 +193,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveProfile,
     toast,
     showToast,
+    dismissToast,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

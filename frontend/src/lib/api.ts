@@ -54,6 +54,19 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong.';
 }
 
+/** Text for a failed response: never empty (HTTP/2 has no status text, and
+ *  FastAPI sends validation problems as a list rather than a string). */
+function failureDetail(detail: unknown, res: Response): string {
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((d) => (d && typeof d === 'object' && 'msg' in d ? String((d as { msg: unknown }).msg) : ''))
+      .filter(Boolean);
+    if (msgs.length) return msgs.join('; ');
+  }
+  return res.statusText || `The request failed (HTTP ${res.status}).`;
+}
+
 async function request<T>(
   path: string,
   init: RequestInit = {},
@@ -92,7 +105,7 @@ async function request<T>(
 
   if (!res.ok) {
     const b = (body ?? {}) as { error?: string; detail?: unknown };
-    const detail = typeof b.detail === 'string' ? b.detail : res.statusText;
+    const detail = failureDetail(b.detail, res);
     // A token we sent was rejected (expired / revoked): drop the session so the
     // app returns to the sign-in page instead of failing every request.
     if (res.status === 401 && token) {

@@ -17,6 +17,7 @@ export function setApp(role: User['role'] | null, extra: Record<string, unknown>
   testApp.current = {
     user: role ? makeUser(role) : null,
     showToast: vi.fn(),
+    dismissToast: vi.fn(),
     questionBanks: [],
     banksLoading: false,
     banksError: null,

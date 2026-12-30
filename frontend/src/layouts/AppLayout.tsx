@@ -6,7 +6,7 @@ import ToastNotification from '../components/ToastNotification';
 import { useApp } from '../hooks/useApp';
 
 export default function AppLayout() {
-  const { isLoggedIn, toast, showToast } = useApp();
+  const { isLoggedIn, toast, dismissToast } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   if (!isLoggedIn) return <Navigate to="/login" replace />;
@@ -43,7 +43,7 @@ export default function AppLayout() {
 
       {/* Toast */}
       {toast && (
-        <ToastNotification toast={toast} onClose={() => showToast('', 'info')} />
+        <ToastNotification toast={toast} onClose={dismissToast} />
       )}
     </div>
   );

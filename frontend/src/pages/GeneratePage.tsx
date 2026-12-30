@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Wand2,
   Loader2,
   ChevronDown,
   CheckCircle2,
   Trash2,
+  Hourglass,
   Plus,
   RefreshCw,
   GripVertical,
@@ -229,6 +230,8 @@ export default function GeneratePage() {
   const [generated, setGenerated] = useState<Question[]>([]);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Questions queued because the AI had no credits (a notice that stays; toasts vanish).
+  const [queuedCount, setQueuedCount] = useState(0);
   const [verifying, setVerifying] = useState(false);
 
   // Which (type, marks) pairs the backend accepts.
@@ -341,9 +344,11 @@ export default function GeneratePage() {
 
     setLoading(true);
     setSaved(false);
+    setQueuedCount(0);
     try {
       const { questions, queued } = await generateBatches(form.questionCount, false);
       setGenerated(renumber(sortByMarks(questions)));
+      setQueuedCount(queued);
       if (queued > 0) {
         // The AI had no credits for some of it: say so, the rest arrives on its own.
         showToast(
@@ -740,6 +745,26 @@ export default function GeneratePage() {
 
         {/* Generated questions panel */}
         <div className="lg:col-span-3 space-y-4">
+          {!loading && queuedCount > 0 && (
+            <div
+              role="status"
+              className="mb-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800"
+            >
+              <Hourglass className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+              <div className="min-w-0 flex-1 text-sm">
+                <p className="font-semibold">
+                  {queuedCount} question{queuedCount === 1 ? ' is' : 's are'} waiting for the AI
+                </p>
+                <p className="mt-0.5">
+                  The AI has no credits right now. They will be created automatically and added to the question
+                  bank.{' '}
+                  <Link to="/pending" className="font-semibold underline underline-offset-2">
+                    View pending
+                  </Link>
+                </p>
+              </div>
+            </div>
+          )}
           {loading && (
             <div role="status" aria-busy="true" className="space-y-4">
               <div className="bg-white rounded-xl border border-slate-200 px-5 py-3 shadow-sm">
