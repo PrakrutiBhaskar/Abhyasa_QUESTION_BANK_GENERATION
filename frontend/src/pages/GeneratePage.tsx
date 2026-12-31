@@ -15,6 +15,12 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useApp } from '../hooks/useApp';
+import {
+  generationActions,
+  isGeneratePageOpen,
+  useGeneratePageOpen,
+  useGenerationSession,
+} from '../lib/generationSession';
 import { QuestionCardsSkeleton } from '../components/Skeleton';
 import {
   createBank,
@@ -222,16 +228,14 @@ export default function GeneratePage() {
   const [chaptersError, setChaptersError] = useState<string | null>(null);
   const [chaptersReload, setChaptersReload] = useState(0);
   const [marksByType, setMarksByType] = useState<MarksByType>(DEFAULT_MARKS_BY_TYPE);
-  const [loading, setLoading] = useState(false);
-  // Questions created so far in the current run (updates as each batch finishes).
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  // The run, its progress and its results live outside this page (lib/generationSession.ts),
+  // so switching to another page neither stops a run nor loses what it produced.
+  const { loading, progress, generated, saved, queuedCount } = useGenerationSession();
+  const { setLoading, setProgress, setGenerated, setSaved, setQueuedCount, setLabel } = generationActions;
+  useGeneratePageOpen();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [generated, setGenerated] = useState<Question[]>([]);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  // Questions queued because the AI had no credits (a notice that stays; toasts vanish).
-  const [queuedCount, setQueuedCount] = useState(0);
   const [verifying, setVerifying] = useState(false);
 
   // Which (type, marks) pairs the backend accepts.
@@ -345,29 +349,32 @@ export default function GeneratePage() {
     setLoading(true);
     setSaved(false);
     setQueuedCount(0);
+    setLabel(`${form.subject}: ${form.chapter}`);
     try {
       const { questions, queued } = await generateBatches(form.questionCount, false);
       setGenerated(renumber(sortByMarks(questions)));
       setQueuedCount(queued);
+      // Nobody is watching the progress bar if the page was left: say where the questions are.
+      const away = !isGeneratePageOpen() ? ' Open Generate to review and save them.' : '';
       if (queued > 0) {
         // The AI had no credits for some of it: say so, the rest arrives on its own.
         showToast(
           questions.length > 0
-            ? `Generated ${questions.length} questions. ${queuedMessage(queued)}`
+            ? `Generated ${questions.length} questions. ${queuedMessage(queued)}${away}`
             : queuedMessage(queued),
           'info',
         );
       } else if (questions.length < form.questionCount) {
         showToast(
           `Generated ${questions.length} unique questions (asked for ${form.questionCount}). ` +
-            'Some repeated an existing question.',
+            `Some repeated an existing question.${away}`,
           'warning',
         );
       } else {
-        showToast(`Generated ${questions.length} questions.`, 'success');
+        showToast(`Generated ${questions.length} questions.${away}`, 'success');
       }
     } catch (err) {
-      showToast(errorMessage(err), 'error');
+      showToast(isGeneratePageOpen() ? errorMessage(err) : `Generating questions failed: ${errorMessage(err)}`, 'error');
     } finally {
       setLoading(false);
     }

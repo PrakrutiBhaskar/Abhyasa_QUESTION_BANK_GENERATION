@@ -1,5 +1,6 @@
 import { Menu } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
+import BackgroundJobs from './BackgroundJobs';
 
 const PAGE_TITLES: Record<string, { title: string; description: string }> = {
   '/dashboard': { title: 'Dashboard', description: 'Overview of your question bank activity' },
@@ -38,6 +39,9 @@ export default function Header({ onMenuClick }: HeaderProps) {
         <h1 className="text-base font-semibold text-slate-900 truncate">{page.title}</h1>
         <p className="text-xs text-slate-500 hidden sm:block truncate">{page.description}</p>
       </div>
+
+      {/* Questions or a paper still being created on another page */}
+      <BackgroundJobs />
     </header>
   );
 }

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import GeneratePage from './GeneratePage';
 import { setApp, testApp } from '../test/appContext';
+import { resetGenerationSession } from '../lib/generationSession';
 import type { PendingRequest } from '../lib/api';
 
 vi.mock('../hooks/useApp', () => ({ useApp: () => testApp.current }));
@@ -52,6 +53,7 @@ const renderPage = () =>
 
 describe('Generate page when the AI has no credits', () => {
   beforeEach(() => {
+    resetGenerationSession();
     Object.values(api).forEach((m) => m.mockReset());
     api.fetchCombinations.mockRejectedValue(new Error('use defaults'));
     api.fetchChapters.mockResolvedValue([{ id: 'c1', name: 'Light', grade: 8, subject: 'Science' }]);

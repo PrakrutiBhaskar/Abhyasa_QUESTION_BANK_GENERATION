@@ -24,6 +24,8 @@ import {
 } from '../lib/api';
 import { applyTheme, watchSystemTheme } from '../lib/theme';
 import { useToast, type Toast } from './useToast';
+import { resetGenerationSession } from '../lib/generationSession';
+import { resetPaperBuild } from '../lib/paperBuild';
 
 // ============================================================
 // Context shape
@@ -110,6 +112,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     clearSession();
+    // Nothing from this account's work may show up for the next person.
+    resetGenerationSession();
+    resetPaperBuild();
     setUser(null);
     setQuestionBanks([]);
   }, []);

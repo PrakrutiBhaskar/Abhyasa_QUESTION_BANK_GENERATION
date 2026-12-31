@@ -4,13 +4,12 @@ import { AlertTriangle, FileText, Loader2, Plus, Scale, Trash2, Wand2 } from 'lu
 import { useApp } from '../hooks/useApp';
 import { ChapterListSkeleton } from '../components/Skeleton';
 import {
-  buildBlueprintPaper,
   errorMessage,
   fetchChapters,
   fetchCombinations,
   previewBlueprint,
 } from '../lib/api';
-import type { BlueprintProgress } from '../lib/api';
+import { paperBuildStore, startPaperBuild, usePaperBuild, usePapersPageOpen } from '../lib/paperBuild';
 import type {
   BlueprintInput,
   BlueprintPlan,
@@ -89,10 +88,19 @@ export default function QuestionPapersPage() {
 
   const [plan, setPlan] = useState<BlueprintPlan | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
-  const [generating, setGenerating] = useState(false);
-  // Questions gathered so far while the paper is being built.
-  const [progress, setProgress] = useState<BlueprintProgress>({ done: 0, total: 0 });
-  const buildAbort = useRef<AbortController | null>(null);
+  // The build is followed outside this page (lib/paperBuild.ts), so switching to another
+  // page does not abandon it: it is saved and announced wherever you are.
+  const build = usePaperBuild();
+  const generating = build.status === 'running';
+  const progress = build.progress;
+  usePapersPageOpen();
+
+  useEffect(() => {
+    if (!build.navigateTo) return;
+    const id = build.navigateTo;
+    paperBuildStore.set({ navigateTo: null });
+    navigate(`/question-banks/${id}`);
+  }, [build.navigateTo, navigate]);
 
   useEffect(() => {
     fetchCombinations()
@@ -262,24 +270,14 @@ export default function QuestionPapersPage() {
 
   const handleGenerate = async () => {
     if (!valid || generating) return;
-    setGenerating(true);
-    setProgress({ done: 0, total: plan?.totalQuestions ?? 0 });
-    const abort = new AbortController();
-    buildAbort.current = abort;
-    try {
-      const bank = await buildBlueprintPaper(blueprint, setProgress, abort.signal);
-      upsertBank(bank);
-      showToast(`Question paper created: ${bank.questionCount} questions, ${bank.totalMarks} marks.`, 'success');
-      navigate(`/question-banks/${bank.id}`);
-    } catch (err) {
-      if (abort.signal.aborted) return;
-      showToast(errorMessage(err), 'error');
-      setGenerating(false);
-    }
+    await startPaperBuild({
+      blueprint,
+      label: blueprint.title.trim() || 'Question paper',
+      total: plan?.totalQuestions ?? 0,
+      upsertBank,
+      showToast,
+    });
   };
-
-  // Leaving the page stops polling; the server still finishes and saves the paper.
-  useEffect(() => () => buildAbort.current?.abort(), []);
 
   // Chapters the plan leaves without a single question (only possible when there are more chapters than questions).
   const uncovered = plan?.chapters.filter((c) => c.plannedQuestions === 0) ?? [];
